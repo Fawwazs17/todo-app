@@ -1,0 +1,1096 @@
+Next.js Todo App with Tailwind CSS and shadcn/ui
+
+I'll create a comprehensive todo application with a landing page, authentication, and a clean UI using Next.js, Tailwind CSS, and shadcn/ui components.
+
+Project Structure
+
+```
+todo-app/
+├── components/
+│   ├── ui/
+│   ├── landing/
+│   └── todo/
+├── app/
+│   ├── (auth)/
+│   ├── (landing)/
+│   ├── dashboard/
+│   └── api/
+├── lib/
+└── styles/
+```
+
+Let me implement this step by step:
+
+1. Setup and Installation
+
+First, create a new Next.js project and install dependencies:
+
+```bash
+npx create-next-app@latest todo-app --typescript --tailwind --eslint --app
+cd todo-app
+npx shadcn-ui@latest init
+```
+
+Install additional dependencies:
+
+```bash
+npm install next-auth @auth/prisma-adapter prisma @prisma/client bcryptjs
+npm install -D @types/bcryptjs
+npx prisma init
+```
+
+2. Configure Prisma Schema
+
+Update prisma/schema.prisma:
+
+```prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  name          String?
+  todos         Todo[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Todo {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  completed   Boolean  @default(false)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+```
+
+Initialize the database:
+
+```bash
+npx prisma migrate dev --name init
+npx prisma generate
+```
+
+3. Configure Authentication
+
+Create lib/auth.ts:
+
+```typescript
+import { NextAuthOptions } from "next-auth";
+import CredentialsProvider from "next-auth/providers/credentials";
+import { PrismaAdapter } from "@next-auth/prisma-adapter";
+import { prisma } from "./prisma";
+import bcrypt from "bcryptjs";
+
+export const authOptions: NextAuthOptions = {
+  adapter: PrismaAdapter(prisma),
+  providers: [
+    CredentialsProvider({
+      name: "credentials",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" }
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          return null;
+        }
+
+        const user = await prisma.user.findUnique({
+          where: {
+            email: credentials.email
+          }
+        });
+
+        if (!user) {
+          return null;
+        }
+
+        const isPasswordValid = await bcrypt.compare(
+          credentials.password,
+          user.password
+        );
+
+        if (!isPasswordValid) {
+          return null;
+        }
+
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+        };
+      }
+    })
+  ],
+  session: {
+    strategy: "jwt"
+  },
+  pages: {
+    signIn: "/login",
+  }
+};
+```
+
+Create lib/prisma.ts:
+
+```typescript
+import { PrismaClient } from '@prisma/client'
+
+const globalForPrisma = globalThis as unknown as {
+  prisma: PrismaClient | undefined
+}
+
+export const prisma = globalForPrisma.prisma ?? new PrismaClient()
+
+if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+```
+
+4. Create UI Components
+
+Add shadcn/ui components:
+
+```bash
+npx shadcn-ui@latest add button card input label
+```
+
+5. Implement the Landing Page
+
+Create app/(landing)/page.tsx:
+
+```tsx
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+
+export default function Home() {
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white">
+      <header className="container mx-auto py-6 px-4">
+        <div className="flex justify-between items-center">
+          <h1 className="text-2xl font-bold text-blue-600">TodoApp</h1>
+          <div className="flex space-x-4">
+            <Button variant="ghost" asChild>
+              <Link href="/login">Login</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/dashboard">Get Started</Link>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-16">
+        <section className="text-center max-w-3xl mx-auto">
+          <h2 className="text-4xl md:text-5xl font-bold text-gray-800 mb-6">
+            Organize your work and life with TodoApp
+          </h2>
+          <p className="text-xl text-gray-600 mb-10">
+            The simplest way to manage your tasks and boost your productivity.
+          </p>
+          <div className="flex flex-col sm:flex-row justify-center gap-4">
+            <Button size="lg" asChild>
+              <Link href="/dashboard">Start for free</Link>
+            </Button>
+            <Button variant="outline" size="lg" asChild>
+              <Link href="/login">Sign in</Link>
+            </Button>
+          </div>
+        </section>
+
+        <section className="mt-20 grid md:grid-cols-3 gap-8">
+          <div className="bg-white p-6 rounded-lg shadow-md">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+            </div>
+            <h3 className="text-xl font-semibold mb-2">Simple Task Management</h3>
+            <p className="text-gray-600">Easily create, organize, and prioritize your tasks with our intuitive interface.</p>
+          </div>
+
+          <div className="bg-white p-6 rounded-lg shadow-md">
+            <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <h3 className="text-xl font-semibold mb-2">Stay Productive</h3>
+            <p className="text-gray-600">Focus on what's important and never miss a deadline with timely reminders.</p>
+          </div>
+
+          <div className="bg-white p-6 rounded-lg shadow-md">
+            <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+              </svg>
+            </div>
+            <h3 className="text-xl font-semibold mb-2">Secure & Private</h3>
+            <p className="text-gray-600">Your data is encrypted and secure. We prioritize your privacy above all else.</p>
+          </div>
+        </section>
+      </main>
+
+      <footer className="container mx-auto py-8 px-4 text-center text-gray-600">
+        <p>© {new Date().getFullYear()} TodoApp. All rights reserved.</p>
+      </footer>
+    </div>
+  );
+}
+```
+
+6. Create Authentication Pages
+
+Create app/(auth)/login/page.tsx:
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { signIn } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export default function Login() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const router = useRouter();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const result = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      });
+
+      if (result?.error) {
+        setError("Invalid credentials");
+      } else {
+        router.push("/dashboard");
+      }
+    } catch (error) {
+      setError("Something went wrong");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-1">
+          <CardTitle className="text-2xl font-bold text-center">Sign in to your account</CardTitle>
+          <CardDescription className="text-center">
+            Enter your email and password to access your todos
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div className="bg-red-50 text-red-500 p-3 rounded-md text-sm">
+                {error}
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={isLoading}>
+              {isLoading ? "Signing in..." : "Sign in"}
+            </Button>
+          </form>
+          <div className="mt-4 text-center">
+            <p className="text-sm text-gray-600">
+              Don't have an account?{" "}
+              <Link href="/register" className="text-blue-600 hover:underline">
+                Sign up
+              </Link>
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+```
+
+Create app/(auth)/register/page.tsx:
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export default function Register() {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const router = useRouter();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name, email, password }),
+      });
+
+      if (response.ok) {
+        router.push("/login?message=Account created successfully");
+      } else {
+        const data = await response.json();
+        setError(data.error || "Something went wrong");
+      }
+    } catch (error) {
+      setError("Something went wrong");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-1">
+          <CardTitle className="text-2xl font-bold text-center">Create an account</CardTitle>
+          <CardDescription className="text-center">
+            Enter your details to get started with TodoApp
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div className="bg-red-50 text-red-500 p-3 rounded-md text-sm">
+                {error}
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="name">Name</Label>
+              <Input
+                id="name"
+                name="name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Create a password"
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={isLoading}>
+              {isLoading ? "Creating account..." : "Create account"}
+            </Button>
+          </form>
+          <div className="mt-4 text-center">
+            <p className="text-sm text-gray-600">
+              Already have an account?{" "}
+              <Link href="/login" className="text-blue-600 hover:underline">
+                Sign in
+              </Link>
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+```
+
+7. Create API Routes
+
+Create app/api/auth/register/route.ts:
+
+```typescript
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import bcrypt from "bcryptjs";
+
+export async function POST(request: NextRequest) {
+  try {
+    const { name, email, password } = await request.json();
+
+    if (!email || !password || !name) {
+      return NextResponse.json(
+        { error: "Missing required fields" },
+        { status: 400 }
+      );
+    }
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      return NextResponse.json(
+        { error: "User already exists" },
+        { status: 400 }
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const user = await prisma.user.create({
+      data: {
+        name,
+        email,
+        password: hashedPassword,
+      },
+    });
+
+    return NextResponse.json(
+      { message: "User created successfully" },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Registration error:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+```
+
+Create app/api/auth/[...nextauth]/route.ts:
+
+```typescript
+import NextAuth from "next-auth";
+import { authOptions } from "@/lib/auth";
+
+const handler = NextAuth(authOptions);
+
+export { handler as GET, handler as POST };
+```
+
+8. Create Dashboard and Todo Components
+
+Create app/dashboard/page.tsx:
+
+```tsx
+"use client";
+
+import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import TodoList from "@/components/todo/TodoList";
+import TodoForm from "@/components/todo/TodoForm";
+import { Button } from "@/components/ui/button";
+import { signOut } from "next-auth/react";
+
+interface Todo {
+  id: string;
+  title: string;
+  description: string | null;
+  completed: boolean;
+  createdAt: string;
+}
+
+export default function Dashboard() {
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.push("/login");
+    }
+  }, [status, router]);
+
+  useEffect(() => {
+    if (session) {
+      fetchTodos();
+    }
+  }, [session]);
+
+  const fetchTodos = async () => {
+    try {
+      const response = await fetch("/api/todos");
+      if (response.ok) {
+        const data = await response.json();
+        setTodos(data);
+      }
+    } catch (error) {
+      console.error("Error fetching todos:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut({ redirect: false });
+    router.push("/");
+  };
+
+  if (status === "loading" || loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white shadow-sm">
+        <div className="container mx-auto py-4 px-4 sm:px-6 lg:px-8 flex justify-between items-center">
+          <h1 className="text-2xl font-bold text-gray-800">TodoApp</h1>
+          <div className="flex items-center space-x-4">
+            <span className="text-gray-600">Welcome, {session?.user?.name}</span>
+            <Button variant="outline" onClick={handleSignOut}>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="max-w-3xl mx-auto">
+          <div className="mb-8">
+            <h2 className="text-2xl font-semibold text-gray-800 mb-4">Add a new task</h2>
+            <TodoForm onTodoAdded={fetchTodos} />
+          </div>
+
+          <div>
+            <h2 className="text-2xl font-semibold text-gray-800 mb-4">Your tasks</h2>
+            <TodoList todos={todos} onTodoUpdated={fetchTodos} />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+```
+
+Create components/todo/TodoForm.tsx:
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+interface TodoFormProps {
+  onTodoAdded: () => void;
+}
+
+export default function TodoForm({ onTodoAdded }: TodoFormProps) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+
+    try {
+      const response = await fetch("/api/todos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ title, description }),
+      });
+
+      if (response.ok) {
+        setTitle("");
+        setDescription("");
+        onTodoAdded();
+      }
+    } catch (error) {
+      console.error("Error creating todo:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="title">Title</Label>
+        <Input
+          id="title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="What needs to be done?"
+          required
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="description">Description (optional)</Label>
+        <Textarea
+          id="description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add more details..."
+          rows={3}
+        />
+      </div>
+      <Button type="submit" disabled={isLoading}>
+        {isLoading ? "Adding..." : "Add Task"}
+      </Button>
+    </form>
+  );
+}
+```
+
+Create components/todo/TodoList.tsx:
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+
+interface Todo {
+  id: string;
+  title: string;
+  description: string | null;
+  completed: boolean;
+  createdAt: string;
+}
+
+interface TodoListProps {
+  todos: Todo[];
+  onTodoUpdated: () => void;
+}
+
+export default function TodoList({ todos, onTodoUpdated }: TodoListProps) {
+  const [processingId, setProcessingId] = useState<string | null>(null);
+
+  const handleToggleComplete = async (id: string, completed: boolean) => {
+    setProcessingId(id);
+    try {
+      const response = await fetch(`/api/todos/${id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ completed }),
+      });
+
+      if (response.ok) {
+        onTodoUpdated();
+      }
+    } catch (error) {
+      console.error("Error updating todo:", error);
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setProcessingId(id);
+    try {
+      const response = await fetch(`/api/todos/${id}`, {
+        method: "DELETE",
+      });
+
+      if (response.ok) {
+        onTodoUpdated();
+      }
+    } catch (error) {
+      console.error("Error deleting todo:", error);
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  if (todos.length === 0) {
+    return (
+      <div className="text-center py-8 bg-white rounded-lg shadow">
+        <p className="text-gray-500">No tasks yet. Add one above to get started!</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {todos.map((todo) => (
+        <div
+          key={todo.id}
+          className={`flex items-start p-4 bg-white rounded-lg shadow ${
+            todo.completed ? "opacity-70" : ""
+          }`}
+        >
+          <Checkbox
+            checked={todo.completed}
+            onCheckedChange={(checked) =>
+              handleToggleComplete(todo.id, checked as boolean)
+            }
+            disabled={processingId === todo.id}
+            className="mt-1 mr-3"
+          />
+          <div className="flex-1">
+            <h3
+              className={`font-medium ${
+                todo.completed ? "line-through text-gray-500" : "text-gray-800"
+              }`}
+            >
+              {todo.title}
+            </h3>
+            {todo.description && (
+              <p className="text-sm text-gray-600 mt-1">{todo.description}</p>
+            )}
+            <p className="text-xs text-gray-400 mt-2">
+              {new Date(todo.createdAt).toLocaleDateString()}
+            </p>
+          </div>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => handleDelete(todo.id)}
+            disabled={processingId === todo.id}
+          >
+            Delete
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+9. Create Todo API Routes
+
+Create app/api/todos/route.ts:
+
+```typescript
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session || !session.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const todos = await prisma.todo.findMany({
+      where: {
+        user: {
+          email: session.user.email,
+        },
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    return NextResponse.json(todos);
+  } catch (error) {
+    console.error("Error fetching todos:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session || !session.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { title, description } = await request.json();
+
+    if (!title) {
+      return NextResponse.json(
+        { error: "Title is required" },
+        { status: 400 }
+      );
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: session.user.email },
+    });
+
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const todo = await prisma.todo.create({
+      data: {
+        title,
+        description,
+        userId: user.id,
+      },
+    });
+
+    return NextResponse.json(todo, { status: 201 });
+  } catch (error) {
+    console.error("Error creating todo:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+```
+
+Create app/api/todos/[id]/route.ts:
+
+```typescript
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session || !session.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { completed } = await request.json();
+    const todoId = params.id;
+
+    const todo = await prisma.todo.findUnique({
+      where: { id: todoId },
+      include: { user: true },
+    });
+
+    if (!todo) {
+      return NextResponse.json({ error: "Todo not found" }, { status: 404 });
+    }
+
+    if (todo.user.email !== session.user.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const updatedTodo = await prisma.todo.update({
+      where: { id: todoId },
+      data: { completed },
+    });
+
+    return NextResponse.json(updatedTodo);
+  } catch (error) {
+    console.error("Error updating todo:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session || !session.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const todoId = params.id;
+
+    const todo = await prisma.todo.findUnique({
+      where: { id: todoId },
+      include: { user: true },
+    });
+
+    if (!todo) {
+      return NextResponse.json({ error: "Todo not found" }, { status: 404 });
+    }
+
+    if (todo.user.email !== session.user.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    await prisma.todo.delete({
+      where: { id: todoId },
+    });
+
+    return NextResponse.json({ message: "Todo deleted successfully" });
+  } catch (error) {
+    console.error("Error deleting todo:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+```
+
+10. Add Session Provider and Update Layout
+
+Update app/layout.tsx:
+
+```tsx
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+import { SessionProvider } from "next-auth/react";
+
+const inter = Inter({ subsets: ["latin"] });
+
+export const metadata: Metadata = {
+  title: "TodoApp - Organize your work and life",
+  description: "The simplest way to manage your tasks and boost your productivity.",
+};
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html lang="en">
+      <body className={inter.className}>
+        <SessionProvider>
+          {children}
+        </SessionProvider>
+      </body>
+    </html>
+  );
+}
+```
+
+11. Add Missing UI Components
+
+Add the missing shadcn/ui components:
+
+```bash
+npx shadcn-ui@latest add checkbox textarea
+```
+
+12. Final Steps
+
+1. Update your .env file with:
+
+```
+DATABASE_URL="file:./dev.db"
+NEXTAUTH_SECRET="your-secret-here"
+NEXTAUTH_URL="http://localhost:3000"
+```
+
+1. Run the development server:
+
+```bash
+npm run dev
+```
+
+Your todo app is now ready! You'll have:
+
+· A landing page with a call to action
+· Login and registration pages
+· A dashboard to manage todos
+· Full CRUD operations for todos
+· Authentication with NextAuth.js
+· A beautiful UI with Tailwind CSS and shadcn/ui components
+
+The app includes features like:
+
+· Creating, reading, updating, and deleting todos
+· Marking todos as complete/incomplete
+· Responsive design that works on mobile and desktop
+· Secure authentication with password hashing
+· Session management
+
+You can further enhance this app by adding features like:
+
+· Todo categories or tags
+· Due dates and reminders
+· Drag and drop sorting
+· Search and filtering
+· Dark mode
+· Collaboration features (sharing todos with others)
